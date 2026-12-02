@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\TransactionController;
 use Illuminate\Support\Facades\Route;
@@ -30,7 +31,10 @@ Route::prefix('v1')->group(function () {
         Route::post('/categories/{id}/archive', [CategoryController::class, 'archive']);
         Route::post('/categories/{id}/unarchive', [CategoryController::class, 'unarchive']);
 
+        Route::get('/dashboard', [DashboardController::class, 'show']);
+
         Route::get('/transactions', [TransactionController::class, 'index']);
+
         Route::post('/transactions', [TransactionController::class, 'store']);
         Route::get('/transactions/{id}', [TransactionController::class, 'show']);
         Route::patch('/transactions/{id}', [TransactionController::class, 'update']);
