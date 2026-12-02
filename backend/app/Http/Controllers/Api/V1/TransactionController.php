@@ -33,7 +33,7 @@ class TransactionController extends Controller
 
         $dayTotals = (clone $baseQuery)
             ->reorder()
-            ->selectRaw("occurred_on::text as day")
+            ->selectRaw('occurred_on::text as day')
             ->selectRaw("COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents ELSE 0 END), 0) as income_cents")
             ->selectRaw("COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE 0 END), 0) as expense_cents")
             ->groupBy('occurred_on')
@@ -285,6 +285,8 @@ class TransactionController extends Controller
                     'percent' => $computed['percent'],
                     'status' => $computed['status'],
                     'remaining_cents' => $computed['remaining_cents'],
+                    'max_hit' => $computed['max_hit'],
+                    'overage_cents' => $computed['overage_cents'],
                 ];
             }
         }

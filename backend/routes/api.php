@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BudgetAdjustmentController;
 use App\Http\Controllers\Api\V1\BudgetController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\DashboardController;
@@ -35,11 +36,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'show']);
 
         Route::get('/budgets', [BudgetController::class, 'index']);
+        Route::get('/budgets/adjustments', [BudgetAdjustmentController::class, 'index']);
+        Route::post('/budgets/adjustments', [BudgetAdjustmentController::class, 'store']);
+        Route::delete('/budgets/adjustments/{id}', [BudgetAdjustmentController::class, 'destroy']);
         Route::put('/budgets/{category_id}', [BudgetController::class, 'upsert']);
         Route::delete('/budgets/{category_id}', [BudgetController::class, 'destroy']);
 
         Route::get('/transactions', [TransactionController::class, 'index']);
-
 
         Route::post('/transactions', [TransactionController::class, 'store']);
         Route::get('/transactions/{id}', [TransactionController::class, 'show']);
@@ -48,6 +51,3 @@ Route::prefix('v1')->group(function () {
         Route::post('/transactions/{id}/restore', [TransactionController::class, 'restore']);
     });
 });
-
-
-

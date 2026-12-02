@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Budget;
+use App\Models\BudgetAdjustment;
 use App\Models\Transaction;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -14,13 +15,18 @@ class BudgetCalculator
      *
      * @return array{
      *     limit_cents: int|null,
+     *     base_limit_cents: int|null,
+     *     adjustment_in_cents: int,
+     *     adjustment_out_cents: int,
      *     rollover: bool,
      *     carry_in_cents: int,
      *     available_cents: int|null,
      *     spent_cents: int,
      *     remaining_cents: int|null,
      *     percent: int|null,
-     *     status: string|null
+     *     status: string|null,
+     *     max_hit: bool,
+     *     overage_cents: int
      * }
      */
     public function forCategoryMonth(string $userId, string $categoryId, string $month): array
@@ -37,17 +43,24 @@ class BudgetCalculator
 
         $spentAtTarget = $this->spentForMonth($userId, $categoryId, $target);
 
+        $empty = [
+            'limit_cents' => null,
+            'base_limit_cents' => null,
+            'adjustment_in_cents' => 0,
+            'adjustment_out_cents' => 0,
+            'rollover' => false,
+            'carry_in_cents' => 0,
+            'available_cents' => null,
+            'spent_cents' => $spentAtTarget,
+            'remaining_cents' => null,
+            'percent' => null,
+            'status' => null,
+            'max_hit' => false,
+            'overage_cents' => 0,
+        ];
+
         if ($budgetRows->isEmpty()) {
-            return [
-                'limit_cents' => null,
-                'rollover' => false,
-                'carry_in_cents' => 0,
-                'available_cents' => null,
-                'spent_cents' => $spentAtTarget,
-                'remaining_cents' => null,
-                'percent' => null,
-                'status' => null,
-            ];
+            return $empty;
         }
 
         $firstBudgetMonth = Carbon::parse($budgetRows->first()->month, 'Asia/Manila')->startOfMonth();
@@ -62,10 +75,19 @@ class BudgetCalculator
             $target->copy()->endOfMonth()->toDateString(),
         );
 
+        $adjustments = $this->monthlyAdjustments(
+            $userId,
+            $categoryId,
+            $computeStart->toDateString(),
+            $target->toDateString(),
+        );
+
         $carryIn = 0;
         $available = 0;
         $spent = 0;
-        $limit = null;
+        $baseLimit = null;
+        $adjustmentIn = 0;
+        $adjustmentOut = 0;
         $rollover = false;
         $previousAvailable = 0;
         $previousSpent = 0;
@@ -74,10 +96,12 @@ class BudgetCalculator
 
         while ($cursor->lte($target)) {
             $resolved = $this->resolveFromRows($budgetRows, $cursor);
-            $limit = $resolved['limit_cents'];
+            $baseLimit = $resolved['limit_cents'];
             $rollover = $resolved['rollover'];
             $monthKey = $cursor->format('Y-m');
             $spent = (int) ($spends[$monthKey] ?? 0);
+            $adjustmentIn = (int) ($adjustments[$monthKey]['in'] ?? 0);
+            $adjustmentOut = (int) ($adjustments[$monthKey]['out'] ?? 0);
 
             if ($isFirst) {
                 $carryIn = 0;
@@ -86,15 +110,22 @@ class BudgetCalculator
                 $carryIn = $rollover ? max(0, $previousAvailable - $previousSpent) : 0;
             }
 
-            $available = $limit === null ? 0 : $limit + $carryIn;
+            $effectiveLimit = $baseLimit === null
+                ? null
+                : $baseLimit + $adjustmentIn - $adjustmentOut;
+
+            $available = $effectiveLimit === null ? 0 : $effectiveLimit + $carryIn;
             $previousAvailable = $available;
             $previousSpent = $spent;
             $cursor->addMonth();
         }
 
-        if ($limit === null) {
+        if ($baseLimit === null) {
             return [
                 'limit_cents' => null,
+                'base_limit_cents' => null,
+                'adjustment_in_cents' => $adjustmentIn,
+                'adjustment_out_cents' => $adjustmentOut,
                 'rollover' => false,
                 'carry_in_cents' => 0,
                 'available_cents' => null,
@@ -102,13 +133,19 @@ class BudgetCalculator
                 'remaining_cents' => null,
                 'percent' => null,
                 'status' => null,
+                'max_hit' => false,
+                'overage_cents' => 0,
             ];
         }
 
-        $metrics = BudgetStatus::compute($limit, $carryIn, $spent);
+        $effectiveLimit = $baseLimit + $adjustmentIn - $adjustmentOut;
+        $metrics = BudgetStatus::compute($effectiveLimit, $carryIn, $spent);
 
         return [
-            'limit_cents' => $limit,
+            'limit_cents' => $baseLimit,
+            'base_limit_cents' => $baseLimit,
+            'adjustment_in_cents' => $adjustmentIn,
+            'adjustment_out_cents' => $adjustmentOut,
             'rollover' => $rollover,
             'carry_in_cents' => $carryIn,
             'available_cents' => $metrics['available_cents'],
@@ -116,6 +153,8 @@ class BudgetCalculator
             'remaining_cents' => $metrics['remaining_cents'],
             'percent' => $metrics['percent'],
             'status' => $metrics['status'],
+            'max_hit' => $metrics['max_hit'],
+            'overage_cents' => $metrics['overage_cents'],
         ];
     }
 
@@ -168,6 +207,48 @@ class BudgetCalculator
             ->pluck('spent', 'month_key')
             ->map(fn ($v) => (int) $v)
             ->all();
+    }
+
+    /**
+     * Load in/out adjustments for a category across months in one grouped query pair.
+     *
+     * @return array<string, array{in: int, out: int}>
+     */
+    private function monthlyAdjustments(string $userId, string $categoryId, string $from, string $to): array
+    {
+        $result = [];
+
+        $ins = BudgetAdjustment::query()
+            ->forUser($userId)
+            ->where('to_category_id', $categoryId)
+            ->whereDate('month', '>=', $from)
+            ->whereDate('month', '<=', $to)
+            ->selectRaw("to_char(month, 'YYYY-MM') as month_key")
+            ->selectRaw('SUM(amount_cents) as total')
+            ->groupByRaw('month')
+            ->pluck('total', 'month_key');
+
+        foreach ($ins as $key => $total) {
+            $result[$key]['in'] = (int) $total;
+            $result[$key]['out'] = $result[$key]['out'] ?? 0;
+        }
+
+        $outs = BudgetAdjustment::query()
+            ->forUser($userId)
+            ->where('from_category_id', $categoryId)
+            ->whereDate('month', '>=', $from)
+            ->whereDate('month', '<=', $to)
+            ->selectRaw("to_char(month, 'YYYY-MM') as month_key")
+            ->selectRaw('SUM(amount_cents) as total')
+            ->groupByRaw('month')
+            ->pluck('total', 'month_key');
+
+        foreach ($outs as $key => $total) {
+            $result[$key]['out'] = (int) $total;
+            $result[$key]['in'] = $result[$key]['in'] ?? 0;
+        }
+
+        return $result;
     }
 
     private function spentForMonth(string $userId, string $categoryId, Carbon $month): int

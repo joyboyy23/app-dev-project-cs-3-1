@@ -48,6 +48,15 @@
 - `BudgetCalculator` computes carry-in on read only (never stored). `carry_in(M) = rollover(M) ? max(0, available(M-1) - spent(M-1)) : 0`. Overspend does not create negative carry. Walk-back capped at 24 months.
 - `BudgetReporter` builds the GET `/budgets` and dashboard budget lists via the calculator.
 
+## Budget adjustments ("Cover it")
+
+- `budget_adjustments` move limit from one expense category to another within a single calendar month. Soft-delete = undo.
+- Only the current Asia/Manila month can create or undo adjustments (`month_locked` 422 otherwise).
+- Both categories need an **exact** budget row for that month (fallback alone is not enough).
+- Source remaining = available − spent after existing adjustments; amount cannot create source overspend. Checks + insert use a DB transaction with `lockForUpdate`.
+- `limit_cents` / `base_limit_cents` remain the resolved base budget row. Effective limit = base + adjustment_in − adjustment_out. `available_cents` uses the effective limit. Rollover walks use adjusted available.
+- Category `status` thresholds unchanged (`ok`/`warning`/`over`). Additive `max_hit` = spent ≥ available when available > 0 or spent > 0. `overage_cents` = max(0, spent − max(0, available)).
+
 ## Sessions in tests
 
 - `SESSION_DRIVER=file` in `phpunit.xml` / `.env.testing` so login/logout cookie+session behavior works across HTTP calls.

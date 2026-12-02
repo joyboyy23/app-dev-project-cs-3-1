@@ -48,6 +48,9 @@ class BudgetReporter
                     'icon' => $category->icon,
                 ],
                 'limit_cents' => $computed['limit_cents'],
+                'base_limit_cents' => $computed['base_limit_cents'],
+                'adjustment_in_cents' => $computed['adjustment_in_cents'],
+                'adjustment_out_cents' => $computed['adjustment_out_cents'],
                 'rollover' => $computed['rollover'],
                 'carry_in_cents' => $computed['carry_in_cents'],
                 'available_cents' => $computed['available_cents'],
@@ -55,6 +58,8 @@ class BudgetReporter
                 'remaining_cents' => $computed['remaining_cents'],
                 'percent' => $computed['percent'],
                 'status' => $computed['status'],
+                'max_hit' => $computed['max_hit'],
+                'overage_cents' => $computed['overage_cents'],
                 'last_month_spent_cents' => (int) ($lastMonthSpent[$category->id] ?? 0),
             ];
         }
