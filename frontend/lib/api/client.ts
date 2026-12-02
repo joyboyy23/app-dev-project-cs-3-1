@@ -1,21 +1,25 @@
+import type { FieldValues, Path, UseFormSetError } from "react-hook-form";
+
 const API_BASE = "/api/v1";
 
 export type ApiErrorBody = {
   error: {
     code: string;
     message: string;
-    fields?: Record<string, string[]>;
+    fields?: Record<string, string>;
   };
 };
 
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
-  readonly fields?: Record<string, string[]>;
+  readonly fields?: Record<string, string>;
 
   constructor(
     status: number,
-    body: ApiErrorBody["error"] | { code?: string; message?: string; fields?: Record<string, string[]> },
+    body:
+      | ApiErrorBody["error"]
+      | { code?: string; message?: string; fields?: Record<string, string> },
   ) {
     super(body.message ?? "Request failed");
     this.name = "ApiError";
@@ -23,6 +27,14 @@ export class ApiError extends Error {
     this.code = body.code ?? "unknown";
     this.fields = body.fields;
   }
+}
+
+type UnauthorizedHandler = () => void;
+
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
+  onUnauthorized = handler;
 }
 
 export function getCookie(name: string): string | null {
@@ -54,17 +66,25 @@ function shouldRedirectOn401(): boolean {
   return path !== "/login" && path !== "/signup";
 }
 
+export type ApiRequestOptions = {
+  body?: unknown;
+  headers?: Record<string, string>;
+};
+
 export async function apiRequest<T = unknown>(
   method: HttpMethod,
   path: string,
-  body?: unknown,
+  options: ApiRequestOptions = {},
 ): Promise<T> {
+  const { body, headers: extraHeaders } = options;
+
   if (isMutating(method)) {
     await ensureCsrf();
   }
 
   const headers: Record<string, string> = {
     Accept: "application/json",
+    ...extraHeaders,
   };
 
   if (body !== undefined) {
@@ -87,8 +107,19 @@ export async function apiRequest<T = unknown>(
   });
 
   if (res.status === 401 && shouldRedirectOn401()) {
-    window.location.href = "/login";
-    throw new ApiError(401, { code: "unauthenticated", message: "Unauthenticated" });
+    onUnauthorized?.();
+    if (typeof window !== "undefined") {
+      const next = encodeURIComponent(
+        window.location.pathname + window.location.search,
+      );
+      // Full navigation clears in-memory state after auth loss outside React trees.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- intentional hard redirect on 401
+      window.location.assign(`/login?next=${next}`);
+    }
+    throw new ApiError(401, {
+      code: "unauthenticated",
+      message: "Unauthenticated",
+    });
   }
 
   if (res.status === 204) {
@@ -103,9 +134,35 @@ export async function apiRequest<T = unknown>(
     const err =
       data && typeof data === "object" && "error" in data
         ? (data as ApiErrorBody).error
-        : { code: "http_error", message: res.statusText || "Request failed" };
+        : {
+            code: "http_error",
+            message: res.statusText || "Request failed",
+          };
     throw new ApiError(res.status, err);
   }
 
   return data as T;
 }
+
+export function applyApiFieldErrors<T extends FieldValues>(
+  setError: UseFormSetError<T>,
+  fields?: Record<string, string>,
+): void {
+  if (!fields) return;
+  for (const [name, message] of Object.entries(fields)) {
+    setError(name as Path<T>, { type: "server", message });
+  }
+}
+
+export const api = {
+  get: <T>(path: string, options?: ApiRequestOptions) =>
+    apiRequest<T>("GET", path, options),
+  post: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, "body">) =>
+    apiRequest<T>("POST", path, { ...options, body }),
+  put: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, "body">) =>
+    apiRequest<T>("PUT", path, { ...options, body }),
+  patch: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, "body">) =>
+    apiRequest<T>("PATCH", path, { ...options, body }),
+  delete: <T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, "body">) =>
+    apiRequest<T>("DELETE", path, { ...options, body }),
+};

@@ -1,6 +1,7 @@
 /**
- * Parse a money string like "250.50" or "-12.5" into integer cents.
- * Uses string split / integer math only — no floating point.
+ * Parse a money string into integer centavos.
+ * Uses string / integer math only — no floating point.
+ * Strips thousands separators (commas). Rejects more than 2 decimal places.
  */
 export function parseToCents(input: string): number {
   const trimmed = input.trim();
@@ -9,7 +10,15 @@ export function parseToCents(input: string): number {
   }
 
   const negative = trimmed.startsWith("-");
-  const raw = negative ? trimmed.slice(1).trim() : trimmed;
+  let raw = negative ? trimmed.slice(1).trim() : trimmed;
+  raw = raw.replace(/,/g, "");
+
+  if (raw.includes(".")) {
+    const frac = raw.split(".")[1] ?? "";
+    if (frac.length > 2) {
+      throw new Error(`Invalid money input: ${input}`);
+    }
+  }
 
   if (!/^\d*\.?\d{0,2}$/.test(raw) || raw === "" || raw === ".") {
     throw new Error(`Invalid money input: ${input}`);
@@ -23,7 +32,8 @@ export function parseToCents(input: string): number {
 }
 
 /**
- * Format integer cents as Philippine peso, e.g. 25050 => "₱250.50"
+ * Format integer centavos as Philippine peso with thousands separators.
+ * Always shows two decimal places, e.g. 125000 => "₱1,250.00"
  */
 export function formatPeso(cents: number): string {
   if (!Number.isInteger(cents)) {
@@ -34,6 +44,7 @@ export function formatPeso(cents: number): string {
   const abs = negative ? -cents : cents;
   const whole = Math.floor(abs / 100);
   const frac = abs % 100;
-  const formatted = `₱${whole}.${frac.toString().padStart(2, "0")}`;
+  const wholeFormatted = whole.toLocaleString("en-US");
+  const formatted = `₱${wholeFormatted}.${frac.toString().padStart(2, "0")}`;
   return negative ? `-${formatted}` : formatted;
 }

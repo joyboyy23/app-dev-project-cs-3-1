@@ -52,6 +52,14 @@
 
 - `SESSION_DRIVER=file` in `phpunit.xml` / `.env.testing` so login/logout cookie+session behavior works across HTTP calls.
 
+## Frontend (v1)
+
+- Path is `frontend/` (repo root), same convention as `backend/`.
+- API error `fields` are `Record<string, string>` (single message per field), matching `ApiExceptionHandler` / API.md — not Laravel’s default `string[]`.
+- `formatPeso` always shows two decimals with thousands separators (`₱1,250.00`).
+- `parseToCents` strips commas, rejects >2 decimal places; integer math only.
+- Category icon strings from the API map to lucide via `lib/icons.ts` (`food`, `car`, `receipt`, `bag`, `dots`, `wallet`, `gift`, `coins`; fallback `Circle`).
+
 ## API errors
 
 All API errors use a single envelope:
