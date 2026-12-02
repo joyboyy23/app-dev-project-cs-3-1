@@ -14,8 +14,14 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Expense Tracker",
+  title: {
+    default: "Expense Tracker",
+    template: "%s | Expense Tracker",
+  },
   description: "Track. Manage. Save.",
+  icons: {
+    icon: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({
@@ -28,7 +34,7 @@ export default function RootLayout({
       lang="en"
       className={`dark ${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-bg text-text font-sans">
+      <body className="flex min-h-full flex-col bg-bg font-sans text-text">
         <Providers>{children}</Providers>
       </body>
     </html>
