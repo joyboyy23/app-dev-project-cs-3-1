@@ -2,15 +2,17 @@
 
 namespace Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_that_true_is_true(): void
+    public function test_money_math_stays_integer(): void
     {
-        $this->assertTrue(true);
+        $expenses = 333;
+        $income = 1000;
+        $percent = $income === 0 ? 0 : (int) round(($expenses * 100) / $income);
+
+        $this->assertSame(33, $percent);
+        $this->assertIsInt($percent);
     }
 }

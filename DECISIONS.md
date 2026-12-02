@@ -43,6 +43,15 @@
 
 - Sanctum’s RequestGuard caches the user on the app singleton between HTTP calls in PHPUnit. After logout (or when asserting guest), tests call `actingAsGuest()` / `forgetGuards()` so the next request re-resolves from the session.
 
+## Budgets / rollover
+
+- `BudgetCalculator` computes carry-in on read only (never stored). `carry_in(M) = rollover(M) ? max(0, available(M-1) - spent(M-1)) : 0`. Overspend does not create negative carry. Walk-back capped at 24 months.
+- `BudgetReporter` builds the GET `/budgets` and dashboard budget lists via the calculator.
+
+## Sessions in tests
+
+- `SESSION_DRIVER=file` in `phpunit.xml` / `.env.testing` so login/logout cookie+session behavior works across HTTP calls.
+
 ## API errors
 
 All API errors use a single envelope:

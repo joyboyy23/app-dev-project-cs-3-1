@@ -1,0 +1,127 @@
+{
+  "client": "Thunder Client",
+  "collectionName": "Expense Tracker API",
+  "collectionId": "expense-tracker-api-v1",
+  "dateExported": "2026-03-02",
+  "version": "1.2",
+  "folders": [
+    { "_id": "auth", "name": "Auth", "containerId": "", "created": "2026-03-02", "sortNum": 10000 },
+    { "_id": "categories", "name": "Categories", "containerId": "", "created": "2026-03-02", "sortNum": 20000 },
+    { "_id": "transactions", "name": "Transactions", "containerId": "", "created": "2026-03-02", "sortNum": 30000 },
+    { "_id": "budgets", "name": "Budgets", "containerId": "", "created": "2026-03-02", "sortNum": 40000 },
+    { "_id": "dashboard", "name": "Dashboard", "containerId": "", "created": "2026-03-02", "sortNum": 50000 }
+  ],
+  "requests": [
+    {
+      "_id": "csrf",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "auth",
+      "name": "CSRF cookie",
+      "url": "http://127.0.0.1:8000/sanctum/csrf-cookie",
+      "method": "GET",
+      "headers": [{ "name": "Origin", "value": "http://127.0.0.1:3000" }]
+    },
+    {
+      "_id": "health",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "",
+      "name": "Health",
+      "url": "http://127.0.0.1:8000/api/v1/health",
+      "method": "GET"
+    },
+    {
+      "_id": "signup",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "auth",
+      "name": "Signup",
+      "url": "http://127.0.0.1:8000/api/v1/auth/signup",
+      "method": "POST",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" },
+        { "name": "Content-Type", "value": "application/json" }
+      ],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"Ada Lovelace\",\n  \"email\": \"ada@example.com\",\n  \"password\": \"password123\"\n}"
+      }
+    },
+    {
+      "_id": "login",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "auth",
+      "name": "Login",
+      "url": "http://127.0.0.1:8000/api/v1/auth/login",
+      "method": "POST",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" },
+        { "name": "Content-Type", "value": "application/json" }
+      ],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"email\": \"ada@example.com\",\n  \"password\": \"password123\"\n}"
+      }
+    },
+    {
+      "_id": "me",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "auth",
+      "name": "Me",
+      "url": "http://127.0.0.1:8000/api/v1/auth/me",
+      "method": "GET",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" }
+      ]
+    },
+    {
+      "_id": "categories",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "categories",
+      "name": "List categories",
+      "url": "http://127.0.0.1:8000/api/v1/categories",
+      "method": "GET",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" }
+      ]
+    },
+    {
+      "_id": "dashboard",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "dashboard",
+      "name": "Dashboard",
+      "url": "http://127.0.0.1:8000/api/v1/dashboard?month=2026-03",
+      "method": "GET",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" }
+      ]
+    },
+    {
+      "_id": "budgets",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "budgets",
+      "name": "List budgets",
+      "url": "http://127.0.0.1:8000/api/v1/budgets?month=2026-03",
+      "method": "GET",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" }
+      ]
+    },
+    {
+      "_id": "transactions",
+      "colId": "expense-tracker-api-v1",
+      "containerId": "transactions",
+      "name": "List transactions",
+      "url": "http://127.0.0.1:8000/api/v1/transactions?month=2026-03",
+      "method": "GET",
+      "headers": [
+        { "name": "Origin", "value": "http://127.0.0.1:3000" },
+        { "name": "Accept", "value": "application/json" }
+      ]
+    }
+  ]
+}
