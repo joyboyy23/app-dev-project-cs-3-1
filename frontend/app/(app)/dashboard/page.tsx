@@ -8,6 +8,7 @@ import {
   Scale,
 } from "lucide-react";
 import { DonutChart } from "@/components/DonutChart";
+import { MaxHitWarning } from "@/components/MaxHitWarning";
 import { MonthSwitcher } from "@/components/MonthSwitcher";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -17,6 +18,7 @@ import { SectionLabel } from "@/components/ui/SectionLabel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchDashboard } from "@/lib/api/dashboard";
 import { useAuth } from "@/lib/auth";
+import { statusToTone } from "@/lib/budget-status";
 import { cn } from "@/lib/cn";
 import { categoryIcon } from "@/lib/icons";
 import { formatPeso } from "@/lib/money";
@@ -177,6 +179,33 @@ export default function DashboardPage() {
         </div>
       </Card>
 
+      {data.overall_budget ? (
+        <Link href={`/budgets?month=${month}`} className="block">
+          <Card
+            className={cn(
+              "space-y-3",
+              data.overall_budget.max_hit &&
+                "border-expense/50 shadow-[0_0_20px_rgba(255,92,122,0.12)]",
+            )}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <SectionLabel>Monthly maximum</SectionLabel>
+                <p className="mt-1 text-sm text-text-muted">
+                  {formatPeso(data.overall_budget.spent_cents)} /{" "}
+                  {formatPeso(data.overall_budget.available_cents ?? 0)}
+                </p>
+              </div>
+              {data.overall_budget.max_hit ? <MaxHitWarning /> : null}
+            </div>
+            <ProgressBar
+              percent={data.overall_budget.percent ?? 0}
+              status={statusToTone(data.overall_budget.status)}
+            />
+          </Card>
+        </Link>
+      ) : null}
+
       {data.budgets.length > 0 ? (
         <Card className="space-y-4">
           <div className="flex items-center justify-between">
@@ -188,13 +217,18 @@ export default function DashboardPage() {
           <div className="space-y-3">
             {data.budgets.map((b) => (
               <div key={b.category.id} className="space-y-1.5">
-                <div className="flex justify-between text-sm">
-                  <span className="text-text">{b.category.name}</span>
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span className="inline-flex items-center gap-2 text-text">
+                    {b.category.name}
+                    {b.max_hit ? (
+                      <MaxHitWarning className="scale-90" label="Maximum reached" />
+                    ) : null}
+                  </span>
                   <span className="text-text-muted">{b.percent ?? 0}%</span>
                 </div>
                 <ProgressBar
                   percent={b.percent ?? 0}
-                  status={b.status ?? "ok"}
+                  status={statusToTone(b.status)}
                 />
               </div>
             ))}
