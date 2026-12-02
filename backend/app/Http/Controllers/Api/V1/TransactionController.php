@@ -10,13 +10,80 @@ use App\Http\Resources\TransactionResource;
 use App\Models\Category;
 use App\Models\IdempotencyKey;
 use App\Models\Transaction;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
+    public function index(Request $request): JsonResponse
+    {
+        $limit = min(max((int) $request->input('limit', 20), 1), 100);
+
+        $baseQuery = Transaction::query()
+            ->forUser($request->user())
+            ->with('category');
+
+        $this->applyFilters($baseQuery, $request);
+
+        $dayTotals = (clone $baseQuery)
+            ->reorder()
+            ->selectRaw("occurred_on::text as day")
+            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents ELSE 0 END), 0) as income_cents")
+            ->selectRaw("COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents ELSE 0 END), 0) as expense_cents")
+            ->groupBy('occurred_on')
+            ->get()
+            ->mapWithKeys(function ($row) {
+                return [
+                    $row->day => (int) $row->income_cents - (int) $row->expense_cents,
+                ];
+            })
+            ->all();
+
+        $listQuery = (clone $baseQuery)
+            ->orderByDesc('occurred_on')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if ($request->filled('cursor')) {
+            $cursor = $this->decodeCursor($request->string('cursor')->toString());
+            $listQuery->where(function (Builder $q) use ($cursor) {
+                $q->where('occurred_on', '<', $cursor['occurred_on'])
+                    ->orWhere(function (Builder $q) use ($cursor) {
+                        $q->where('occurred_on', '=', $cursor['occurred_on'])
+                            ->where('created_at', '<', $cursor['created_at']);
+                    })
+                    ->orWhere(function (Builder $q) use ($cursor) {
+                        $q->where('occurred_on', '=', $cursor['occurred_on'])
+                            ->where('created_at', '=', $cursor['created_at'])
+                            ->where('id', '<', $cursor['id']);
+                    });
+            });
+        }
+
+        $items = $listQuery->limit($limit + 1)->get();
+        $hasMore = $items->count() > $limit;
+        $items = $items->take($limit);
+
+        $nextCursor = null;
+        if ($hasMore && $items->isNotEmpty()) {
+            $last = $items->last();
+            $nextCursor = $this->encodeCursor(
+                $last->occurred_on->toDateString(),
+                $last->created_at->toIso8601String(),
+                $last->id,
+            );
+        }
+
+        return response()->json([
+            'items' => TransactionResource::collection($items)->resolve(),
+            'day_totals' => $dayTotals,
+            'next_cursor' => $nextCursor,
+        ]);
+    }
+
     public function store(StoreTransactionRequest $request): JsonResponse
     {
         $user = $request->user();
@@ -193,5 +260,74 @@ class TransactionController extends Controller
         ksort($payload);
 
         return hash('sha256', json_encode($payload));
+    }
+
+    private function applyFilters(Builder $query, Request $request): void
+    {
+        if ($request->filled('month')) {
+            $month = $request->string('month')->toString();
+            if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
+                throw ValidationException::withMessages([
+                    'month' => ['Month must be in YYYY-MM format.'],
+                ]);
+            }
+
+            $start = Carbon::createFromFormat('Y-m', $month, 'Asia/Manila')->startOfMonth()->toDateString();
+            $end = Carbon::createFromFormat('Y-m', $month, 'Asia/Manila')->endOfMonth()->toDateString();
+            $query->whereBetween('occurred_on', [$start, $end]);
+        }
+
+        if ($request->filled('category_id')) {
+            $query->where('category_id', $request->string('category_id')->toString());
+        }
+
+        if ($request->filled('type')) {
+            $query->where('type', $request->string('type')->toString());
+        }
+
+        if ($request->filled('q')) {
+            $term = $this->escapeIlike($request->string('q')->toString());
+            $query->where(function (Builder $q) use ($term) {
+                $q->where('note', 'ilike', "%{$term}%")
+                    ->orWhereHas('category', function (Builder $c) use ($term) {
+                        $c->where('name', 'ilike', "%{$term}%");
+                    });
+            });
+        }
+    }
+
+    private function escapeIlike(string $value): string
+    {
+        return str_replace(
+            ['\\', '%', '_'],
+            ['\\\\', '\\%', '\\_'],
+            $value,
+        );
+    }
+
+    private function encodeCursor(string $occurredOn, string $createdAt, string $id): string
+    {
+        return rtrim(strtr(base64_encode(json_encode([
+            'occurred_on' => $occurredOn,
+            'created_at' => $createdAt,
+            'id' => $id,
+        ])), '+/', '-_'), '=');
+    }
+
+    /**
+     * @return array{occurred_on: string, created_at: string, id: string}
+     */
+    private function decodeCursor(string $cursor): array
+    {
+        $decoded = json_decode(base64_decode(strtr($cursor, '-_', '+/')), true);
+
+        if (! is_array($decoded)
+            || ! isset($decoded['occurred_on'], $decoded['created_at'], $decoded['id'])) {
+            throw ValidationException::withMessages([
+                'cursor' => ['Invalid cursor.'],
+            ]);
+        }
+
+        return $decoded;
     }
 }

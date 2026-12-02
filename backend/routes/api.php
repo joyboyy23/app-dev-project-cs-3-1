@@ -30,6 +30,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/categories/{id}/archive', [CategoryController::class, 'archive']);
         Route::post('/categories/{id}/unarchive', [CategoryController::class, 'unarchive']);
 
+        Route::get('/transactions', [TransactionController::class, 'index']);
         Route::post('/transactions', [TransactionController::class, 'store']);
         Route::get('/transactions/{id}', [TransactionController::class, 'show']);
         Route::patch('/transactions/{id}', [TransactionController::class, 'update']);
@@ -37,5 +38,6 @@ Route::prefix('v1')->group(function () {
         Route::post('/transactions/{id}/restore', [TransactionController::class, 'restore']);
     });
 });
+
 
 
