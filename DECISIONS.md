@@ -57,6 +57,14 @@
 - `limit_cents` / `base_limit_cents` remain the resolved base budget row. Effective limit = base + adjustment_in − adjustment_out. `available_cents` uses the effective limit. Rollover walks use adjusted available.
 - Category `status` thresholds unchanged (`ok`/`warning`/`over`). Additive `max_hit` = spent ≥ available when available > 0 or spent > 0. `overage_cents` = max(0, spent − max(0, available)).
 
+## Overall monthly maximum / deferrals
+
+- `overall_budgets` store a per-month overall spending cap (lookup: exact month else most recent earlier row, same as category budgets).
+- `available(M) = limit(M) − deferred_in(M)`. Available may be negative (loan semantics); never silently clamped. Percent uses 100 when available ≤ 0 (no divide-by-zero).
+- Overall `status`: `ok` &lt;80%, `warning` 80–99%, `reached` when spent == available, `over` when spent &gt; available. `max_hit` for `reached`/`over`.
+- Deferrals (`budget_deferrals`) move overage from current month M to M+1 as an explicit loan. Soft-delete = undo; only current month. If later edits shrink overage below deferred, keep the deferral for Undo.
+- Category rollover is independent of overall max/deferrals. `GET /budgets/summary` drives the nav attention badge. Dashboard adds `overall_budget` (null when no limit).
+
 ## Sessions in tests
 
 - `SESSION_DRIVER=file` in `phpunit.xml` / `.env.testing` so login/logout cookie+session behavior works across HTTP calls.

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\BudgetController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\MeController;
+use App\Http\Controllers\Api\V1\OverallBudgetController;
 use App\Http\Controllers\Api\V1\TransactionController;
 use Illuminate\Support\Facades\Route;
 
@@ -36,6 +37,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'show']);
 
         Route::get('/budgets', [BudgetController::class, 'index']);
+        Route::get('/budgets/summary', [OverallBudgetController::class, 'summary']);
+        Route::get('/budgets/overall', [OverallBudgetController::class, 'show']);
+        Route::put('/budgets/overall', [OverallBudgetController::class, 'upsert']);
+        Route::delete('/budgets/overall', [OverallBudgetController::class, 'destroy']);
+        Route::post('/budgets/overall/defer', [OverallBudgetController::class, 'defer']);
+        Route::delete('/budgets/overall/deferrals/{id}', [OverallBudgetController::class, 'destroyDeferral']);
         Route::get('/budgets/adjustments', [BudgetAdjustmentController::class, 'index']);
         Route::post('/budgets/adjustments', [BudgetAdjustmentController::class, 'store']);
         Route::delete('/budgets/adjustments/{id}', [BudgetAdjustmentController::class, 'destroy']);

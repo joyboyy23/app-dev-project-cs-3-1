@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\TransactionResource;
 use App\Models\Transaction;
 use App\Services\BudgetReporter;
+use App\Services\OverallBudgetCalculator;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +14,10 @@ use Illuminate\Validation\ValidationException;
 
 class DashboardController extends Controller
 {
-    public function __construct(private BudgetReporter $budgets) {}
+    public function __construct(
+        private BudgetReporter $budgets,
+        private OverallBudgetCalculator $overall,
+    ) {}
 
     public function show(Request $request): JsonResponse
     {
@@ -103,6 +107,7 @@ class DashboardController extends Controller
             'spent_percent_of_income' => $spentPercentOfIncome,
             'top_categories' => $topCategories,
             'budgets' => $budgetRows,
+            'overall_budget' => $this->overall->forMonthOrNull($user, (string) $month),
             'recent' => TransactionResource::collection($recent)->resolve(),
             'is_empty' => $isEmpty,
         ]);
