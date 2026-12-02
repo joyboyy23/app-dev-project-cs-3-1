@@ -24,6 +24,8 @@ class StoreTransactionRequest extends FormRequest
             'occurred_on' => ['required', 'date'],
             'note' => ['nullable', 'string', 'max:200'],
             'allow_duplicate' => ['sometimes', 'boolean'],
+            'acknowledge_limit' => ['sometimes', 'boolean'],
+            'defer_overage' => ['sometimes', 'boolean'],
         ];
     }
 }

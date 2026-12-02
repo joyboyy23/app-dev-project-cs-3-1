@@ -65,6 +65,11 @@
 - Deferrals (`budget_deferrals`) move overage from current month M to M+1 as an explicit loan. Soft-delete = undo; only current month. If later edits shrink overage below deferred, keep the deferral for Undo.
 - Category rollover is independent of overall max/deferrals. `GET /budgets/summary` drives the nav attention badge. Dashboard adds `overall_budget` (null when no limit).
 
+## Transaction monthly-limit hooks
+
+- Expense create/edit may return 409 `monthly_limit_reached` with `error.details` unless `acknowledge_limit=true`. `defer_overage=true` implies acknowledge and creates a deferral in the same DB transaction; if deferral is not allowed, 422 `deferral_not_allowed` rolls back the expense.
+- Order: validation → duplicate guard → limit check. 409 responses are never stored as idempotent successes. `ApiError` may include optional `details` alongside `fields`.
+
 ## Sessions in tests
 
 - `SESSION_DRIVER=file` in `phpunit.xml` / `.env.testing` so login/logout cookie+session behavior works across HTTP calls.

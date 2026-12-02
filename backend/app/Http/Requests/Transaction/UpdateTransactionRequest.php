@@ -23,6 +23,8 @@ class UpdateTransactionRequest extends FormRequest
             'category_id' => ['sometimes', 'uuid'],
             'occurred_on' => ['sometimes', 'date'],
             'note' => ['nullable', 'string', 'max:200'],
+            'acknowledge_limit' => ['sometimes', 'boolean'],
+            'defer_overage' => ['sometimes', 'boolean'],
         ];
     }
 }

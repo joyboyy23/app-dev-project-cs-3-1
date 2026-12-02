@@ -7,19 +7,25 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Transaction\StoreTransactionRequest;
 use App\Http\Requests\Transaction\UpdateTransactionRequest;
 use App\Http\Resources\TransactionResource;
+use App\Models\BudgetDeferral;
 use App\Models\Category;
 use App\Models\IdempotencyKey;
 use App\Models\Transaction;
 use App\Services\BudgetCalculator;
+use App\Services\OverallBudgetCalculator;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
-    public function __construct(private BudgetCalculator $budgets) {}
+    public function __construct(
+        private BudgetCalculator $budgets,
+        private OverallBudgetCalculator $overall,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -126,17 +132,66 @@ class TransactionController extends Controller
             );
         }
 
-        $transaction = Transaction::query()->create([
-            'user_id' => $user->id,
-            'category_id' => $category->id,
-            'type' => $request->validated('type'),
-            'amount_cents' => (int) $request->validated('amount_cents'),
-            'occurred_on' => $request->validated('occurred_on'),
-            'note' => $request->validated('note'),
-        ]);
+        $type = $request->validated('type');
+        $amount = (int) $request->validated('amount_cents');
+        $occurredOn = $request->validated('occurred_on');
+        $deferOverage = $request->boolean('defer_overage');
+        $acknowledge = $request->boolean('acknowledge_limit') || $deferOverage;
+
+        $deferredCreated = false;
+        $deferredAmount = 0;
+
+        if ($type === 'expense') {
+            $month = Carbon::parse($occurredOn, 'Asia/Manila')->format('Y-m');
+            $overall = $this->overall->forMonth($user, $month);
+
+            if ($overall['base_limit_cents'] !== null) {
+                $spentBefore = (int) $overall['spent_cents'];
+                $spentAfter = $spentBefore + $amount;
+                $available = (int) $overall['available_cents'];
+                $alreadyHit = (bool) $overall['max_hit'];
+                $wouldExceed = $spentAfter > $available;
+
+                if (($wouldExceed || ($alreadyHit && $amount > 0)) && ! $acknowledge) {
+                    throw ApiError::monthlyLimitReached(
+                        'This expense would exceed your monthly maximum.',
+                        $this->limitDetails($overall, $month, $spentBefore, $spentAfter, $user->id),
+                    );
+                }
+            }
+        }
+
+        $transaction = DB::transaction(function () use (
+            $user,
+            $category,
+            $type,
+            $amount,
+            $occurredOn,
+            $request,
+            $deferOverage,
+            &$deferredCreated,
+            &$deferredAmount,
+        ) {
+            $created = Transaction::query()->create([
+                'user_id' => $user->id,
+                'category_id' => $category->id,
+                'type' => $type,
+                'amount_cents' => $amount,
+                'occurred_on' => $occurredOn,
+                'note' => $request->validated('note'),
+            ]);
+
+            if ($type === 'expense' && $deferOverage) {
+                $result = $this->createDeferralForMonth($user->id, Carbon::parse($occurredOn, 'Asia/Manila')->format('Y-m'));
+                $deferredCreated = $result['created'];
+                $deferredAmount = $result['amount_cents'];
+            }
+
+            return $created;
+        });
 
         $transaction->load('category');
-        $body = $this->transactionPayload($transaction);
+        $body = $this->transactionPayload($transaction, $deferredCreated, $deferredAmount);
 
         if ($idempotencyKey) {
             IdempotencyKey::query()->create([
@@ -163,22 +218,85 @@ class TransactionController extends Controller
     {
         $transaction = $this->findOwned($request, $id);
         $data = $request->validated();
+        unset($data['acknowledge_limit'], $data['defer_overage']);
 
         $type = $data['type'] ?? $transaction->type;
         $categoryId = $data['category_id'] ?? $transaction->category_id;
+        $amount = isset($data['amount_cents']) ? (int) $data['amount_cents'] : (int) $transaction->amount_cents;
+        $occurredOn = $data['occurred_on'] ?? $transaction->occurred_on->toDateString();
 
         if (isset($data['type']) || isset($data['category_id'])) {
             $this->resolveCategory($request->user()->id, $categoryId, $type);
         }
 
         if (isset($data['amount_cents'])) {
-            $data['amount_cents'] = (int) $data['amount_cents'];
+            $data['amount_cents'] = $amount;
         }
 
-        $transaction->update($data);
-        $transaction = $transaction->fresh()->load('category');
+        $deferOverage = $request->boolean('defer_overage');
+        $acknowledge = $request->boolean('acknowledge_limit') || $deferOverage;
+        $deferredCreated = false;
+        $deferredAmount = 0;
 
-        return response()->json($this->transactionPayload($transaction));
+        if ($type === 'expense') {
+            $month = Carbon::parse($occurredOn, 'Asia/Manila')->format('Y-m');
+            $overall = $this->overall->forMonth($request->user(), $month);
+
+            if ($overall['base_limit_cents'] !== null) {
+                $oldIsExpense = $transaction->type === 'expense';
+                $oldMonth = Carbon::parse($transaction->occurred_on, 'Asia/Manila')->format('Y-m');
+                $oldAmount = (int) $transaction->amount_cents;
+
+                $spentBefore = (int) $overall['spent_cents'];
+                // Remove old contribution if it was in the same month
+                $baseline = $spentBefore;
+                if ($oldIsExpense && $oldMonth === $month) {
+                    $baseline = $spentBefore - $oldAmount;
+                }
+                $spentAfter = $baseline + $amount;
+                $increases = $spentAfter > $spentBefore;
+
+                if ($increases) {
+                    $available = (int) $overall['available_cents'];
+                    $alreadyHit = (bool) $overall['max_hit'];
+                    $wouldExceed = $spentAfter > $available;
+
+                    if (($wouldExceed || ($alreadyHit && $spentAfter > $spentBefore)) && ! $acknowledge) {
+                        throw ApiError::monthlyLimitReached(
+                            'This expense would exceed your monthly maximum.',
+                            $this->limitDetails($overall, $month, $spentBefore, $spentAfter, $request->user()->id),
+                        );
+                    }
+                }
+            }
+        }
+
+        $transaction = DB::transaction(function () use (
+            $transaction,
+            $data,
+            $type,
+            $occurredOn,
+            $deferOverage,
+            $request,
+            &$deferredCreated,
+            &$deferredAmount,
+        ) {
+            $transaction->update($data);
+            $fresh = $transaction->fresh()->load('category');
+
+            if ($type === 'expense' && $deferOverage) {
+                $result = $this->createDeferralForMonth(
+                    $request->user()->id,
+                    Carbon::parse($occurredOn, 'Asia/Manila')->format('Y-m'),
+                );
+                $deferredCreated = $result['created'];
+                $deferredAmount = $result['amount_cents'];
+            }
+
+            return $fresh;
+        });
+
+        return response()->json($this->transactionPayload($transaction, $deferredCreated, $deferredAmount));
     }
 
     public function destroy(Request $request, string $id): JsonResponse
@@ -266,8 +384,11 @@ class TransactionController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function transactionPayload(Transaction $transaction): array
-    {
+    private function transactionPayload(
+        Transaction $transaction,
+        bool $deferredCreated = false,
+        int $deferredAmount = 0,
+    ): array {
         $body = (new TransactionResource($transaction))->resolve();
 
         if ($transaction->type === 'expense') {
@@ -289,9 +410,92 @@ class TransactionController extends Controller
                     'overage_cents' => $computed['overage_cents'],
                 ];
             }
+
+            $overall = $this->overall->forMonth($transaction->user_id, $month);
+            if ($overall['base_limit_cents'] !== null
+                && in_array($overall['status'], ['warning', 'reached', 'over'], true)) {
+                $alert = [
+                    'status' => $overall['status'],
+                    'percent' => $overall['percent'],
+                    'remaining_cents' => $overall['remaining_cents'],
+                    'overage_cents' => $overall['overage_cents'],
+                    'max_hit' => $overall['max_hit'],
+                    'deferred_created' => $deferredCreated,
+                ];
+                if ($deferredCreated) {
+                    $alert['deferred_amount_cents'] = $deferredAmount;
+                }
+                $body['overall_alert'] = $alert;
+            }
         }
 
         return $body;
+    }
+
+    /**
+     * @param  array<string, mixed>  $overall
+     * @return array<string, mixed>
+     */
+    private function limitDetails(
+        array $overall,
+        string $month,
+        int $spentBefore,
+        int $spentAfter,
+        string $userId,
+    ): array {
+        $available = (int) $overall['available_cents'];
+        $overageAfter = max(0, $spentAfter - max(0, $available));
+        $deferredOut = (int) $overall['deferred_out_cents'];
+        $deferrable = max(0, $overageAfter - $deferredOut);
+        $isCurrent = $month === now('Asia/Manila')->format('Y-m');
+        $canDefer = $isCurrent && $deferrable > 0 && $overall['base_limit_cents'] !== null;
+
+        $nextPreview = null;
+        if ($canDefer) {
+            $nextMonth = Carbon::createFromFormat('Y-m', $month, 'Asia/Manila')->addMonth()->format('Y-m');
+            $next = $this->overall->forMonth($userId, $nextMonth);
+            if ($next['base_limit_cents'] !== null) {
+                $nextPreview = (int) $next['available_cents'] - $deferrable;
+            }
+        }
+
+        return [
+            'month' => $month,
+            'limit_cents' => $overall['base_limit_cents'],
+            'available_cents' => $available,
+            'spent_before_cents' => $spentBefore,
+            'spent_after_cents' => $spentAfter,
+            'overage_after_cents' => $overageAfter,
+            'can_defer' => $canDefer,
+            'next_month_available_preview_cents' => $nextPreview,
+        ];
+    }
+
+    /**
+     * @return array{created: bool, amount_cents: int}
+     */
+    private function createDeferralForMonth(string $userId, string $month): array
+    {
+        $payload = $this->overall->forMonth($userId, $month);
+        $currentMonth = now('Asia/Manila')->format('Y-m');
+
+        if ($month !== $currentMonth
+            || $payload['base_limit_cents'] === null
+            || (int) $payload['deferrable_cents'] <= 0) {
+            throw ApiError::deferralNotAllowed();
+        }
+
+        $amount = (int) $payload['deferrable_cents'];
+        $from = Carbon::createFromFormat('Y-m', $month, 'Asia/Manila')->startOfMonth();
+
+        BudgetDeferral::query()->create([
+            'user_id' => $userId,
+            'from_month' => $from->toDateString(),
+            'to_month' => $from->copy()->addMonth()->toDateString(),
+            'amount_cents' => $amount,
+        ]);
+
+        return ['created' => true, 'amount_cents' => $amount];
     }
 
     private function applyFilters(Builder $query, Request $request): void

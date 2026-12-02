@@ -31,6 +31,19 @@ class ApiError extends Exception
         return new self('month_locked', $message, 422);
     }
 
+    /**
+     * @param  array<string, mixed>  $details
+     */
+    public static function monthlyLimitReached(string $message, array $details): self
+    {
+        return new self('monthly_limit_reached', $message, 409, null, $details);
+    }
+
+    public static function deferralNotAllowed(string $message = 'Cannot move overage to next month for this request.'): self
+    {
+        return new self('deferral_not_allowed', $message, 422);
+    }
+
     public function render(): JsonResponse
     {
         $error = [
