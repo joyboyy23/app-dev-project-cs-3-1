@@ -10,6 +10,7 @@ use App\Http\Resources\TransactionResource;
 use App\Models\Category;
 use App\Models\IdempotencyKey;
 use App\Models\Transaction;
+use App\Services\BudgetCalculator;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +19,8 @@ use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
+    public function __construct(private BudgetCalculator $budgets) {}
+
     public function index(Request $request): JsonResponse
     {
         $limit = min(max((int) $request->input('limit', 20), 1), 100);
@@ -133,9 +136,7 @@ class TransactionController extends Controller
         ]);
 
         $transaction->load('category');
-        $resource = new TransactionResource($transaction);
-        $response = $resource->response()->setStatusCode(201);
-        $body = $resource->resolve();
+        $body = $this->transactionPayload($transaction);
 
         if ($idempotencyKey) {
             IdempotencyKey::query()->create([
@@ -147,7 +148,7 @@ class TransactionController extends Controller
             ]);
         }
 
-        return $response;
+        return response()->json($body, 201);
     }
 
     public function show(Request $request, string $id): TransactionResource
@@ -158,7 +159,7 @@ class TransactionController extends Controller
         return new TransactionResource($transaction);
     }
 
-    public function update(UpdateTransactionRequest $request, string $id): TransactionResource
+    public function update(UpdateTransactionRequest $request, string $id): JsonResponse
     {
         $transaction = $this->findOwned($request, $id);
         $data = $request->validated();
@@ -175,9 +176,9 @@ class TransactionController extends Controller
         }
 
         $transaction->update($data);
-        $transaction->load('category');
+        $transaction = $transaction->fresh()->load('category');
 
-        return new TransactionResource($transaction->fresh()->load('category'));
+        return response()->json($this->transactionPayload($transaction));
     }
 
     public function destroy(Request $request, string $id): JsonResponse
@@ -260,6 +261,35 @@ class TransactionController extends Controller
         ksort($payload);
 
         return hash('sha256', json_encode($payload));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function transactionPayload(Transaction $transaction): array
+    {
+        $body = (new TransactionResource($transaction))->resolve();
+
+        if ($transaction->type === 'expense') {
+            $month = Carbon::parse($transaction->occurred_on, 'Asia/Manila')->format('Y-m');
+            $computed = $this->budgets->forCategoryMonth(
+                $transaction->user_id,
+                $transaction->category_id,
+                $month,
+            );
+
+            if (in_array($computed['status'], ['warning', 'over'], true)) {
+                $body['budget_alert'] = [
+                    'category_id' => $transaction->category_id,
+                    'category_name' => $transaction->category?->name,
+                    'percent' => $computed['percent'],
+                    'status' => $computed['status'],
+                    'remaining_cents' => $computed['remaining_cents'],
+                ];
+            }
+        }
+
+        return $body;
     }
 
     private function applyFilters(Builder $query, Request $request): void

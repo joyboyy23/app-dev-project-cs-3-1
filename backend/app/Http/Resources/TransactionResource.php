@@ -53,10 +53,6 @@ class TransactionResource extends JsonResource
             $payload['upcoming'] = true;
         }
 
-        if (isset($this->additional['budget_alert'])) {
-            $payload['budget_alert'] = $this->additional['budget_alert'];
-        }
-
         return $payload;
     }
 }

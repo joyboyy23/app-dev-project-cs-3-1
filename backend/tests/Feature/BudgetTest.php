@@ -21,7 +21,7 @@ class BudgetTest extends TestCase
 
         $this->spaJson('PUT', "/api/v1/budgets/{$category->id}?month=2026-01", [
             'limit_cents' => 10000,
-            'rollover' => true,
+            'rollover' => false,
         ])->assertOk()
             ->assertJsonPath('limit_cents', 10000);
 
@@ -38,6 +38,7 @@ class BudgetTest extends TestCase
         $feb->assertOk();
         $row = collect($feb->json('items'))->firstWhere('category.id', $category->id);
         $this->assertSame(10000, $row['limit_cents']);
+        $this->assertSame(0, $row['carry_in_cents']);
         $this->assertSame(79, $row['percent']);
         $this->assertSame('ok', $row['status']);
 
@@ -51,7 +52,7 @@ class BudgetTest extends TestCase
             'category_id' => $category->id,
             'month' => '2026-01-01',
             'limit_cents' => 10000,
-            'rollover' => true,
+            'rollover' => false,
         ]);
 
         // 80% = warning
