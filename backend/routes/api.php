@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\MeController;
+use App\Http\Controllers\Api\V1\TransactionController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -28,6 +29,13 @@ Route::prefix('v1')->group(function () {
         Route::patch('/categories/{id}', [CategoryController::class, 'update']);
         Route::post('/categories/{id}/archive', [CategoryController::class, 'archive']);
         Route::post('/categories/{id}/unarchive', [CategoryController::class, 'unarchive']);
+
+        Route::post('/transactions', [TransactionController::class, 'store']);
+        Route::get('/transactions/{id}', [TransactionController::class, 'show']);
+        Route::patch('/transactions/{id}', [TransactionController::class, 'update']);
+        Route::delete('/transactions/{id}', [TransactionController::class, 'destroy']);
+        Route::post('/transactions/{id}/restore', [TransactionController::class, 'restore']);
     });
 });
+
 

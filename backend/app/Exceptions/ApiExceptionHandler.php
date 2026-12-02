@@ -23,6 +23,10 @@ class ApiExceptionHandler
             return null;
         }
 
+        if ($e instanceof ApiError) {
+            return $e->render();
+        }
+
         if ($e instanceof ValidationException) {
             return $this->error(
                 'validation_failed',
