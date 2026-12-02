@@ -1,12 +1,9 @@
 <?php
 
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/health', function () {
-    return response()->json(['ok' => true]);
+Route::prefix('v1')->group(function () {
+    Route::get('/health', function () {
+        return response()->json(['status' => 'ok']);
+    });
 });
-
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
