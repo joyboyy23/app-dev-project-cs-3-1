@@ -35,10 +35,13 @@
 - **Budget month** stored as `DATE` constrained to day = 1 (`EXTRACT(DAY FROM month) = 1`).
 - **Default category icons** (short string names for UI mapping): expense — `food`, `car`, `receipt`, `bag`, `dots`; income — `wallet`, `gift`, `coins`. Seeded by `App\Support\DefaultCategories::seedFor(User)` on signup (caller wraps in transaction).
 
-## Deferred (later steps)
+## API resources
 
-- Auth controllers / signup wiring that calls `DefaultCategories::seedFor`
-- API `/api/v1` versioning
+- `JsonResource::withoutWrapping()` — responses are flat objects/arrays, not `{ "data": ... }`.
+
+## Auth testing
+
+- Sanctum’s RequestGuard caches the user on the app singleton between HTTP calls in PHPUnit. After logout (or when asserting guest), tests call `actingAsGuest()` / `forgetGuards()` so the next request re-resolves from the session.
 
 ## API errors
 
