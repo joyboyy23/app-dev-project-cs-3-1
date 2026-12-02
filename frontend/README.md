@@ -36,6 +36,13 @@ npm run dev -- -H 127.0.0.1
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The Next.js rewrites proxy `/api/*` and `/sanctum/*` to the Laravel API so cookies stay same-origin.
 
+## Budgets UI notes
+
+- Dark theme only. Money is integer centavos via `lib/money.ts`.
+- Budgets page: monthly maximum card, Cover it sheet, red max-hit warnings, attention banner.
+- Nav Budgets item shows a red attention dot from `GET /budgets/summary` for the current Asia/Manila month.
+- Add/Edit transaction sheet handles `monthly_limit_reached` with Stop / Add anyway / Add & move.
+
 ## Quality checks
 
 ```bash

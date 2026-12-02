@@ -48,24 +48,30 @@
 - `BudgetCalculator` computes carry-in on read only (never stored). `carry_in(M) = rollover(M) ? max(0, available(M-1) - spent(M-1)) : 0`. Overspend does not create negative carry. Walk-back capped at 24 months.
 - `BudgetReporter` builds the GET `/budgets` and dashboard budget lists via the calculator.
 
-## Budget adjustments ("Cover it")
+## Budget rules
+
+### Adjustments ("Cover it")
 
 - `budget_adjustments` move limit from one expense category to another within a single calendar month. Soft-delete = undo.
 - Only the current Asia/Manila month can create or undo adjustments (`month_locked` 422 otherwise).
 - Both categories need an **exact** budget row for that month (fallback alone is not enough).
 - Source remaining = available − spent after existing adjustments; amount cannot create source overspend. Checks + insert use a DB transaction with `lockForUpdate`.
 - `limit_cents` / `base_limit_cents` remain the resolved base budget row. Effective limit = base + adjustment_in − adjustment_out. `available_cents` uses the effective limit. Rollover walks use adjusted available.
-- Category `status` thresholds unchanged (`ok`/`warning`/`over`). Additive `max_hit` = spent ≥ available when available > 0 or spent > 0. `overage_cents` = max(0, spent − max(0, available)).
 
-## Overall monthly maximum / deferrals
+### `max_hit`
 
-- `overall_budgets` store a per-month overall spending cap (lookup: exact month else most recent earlier row, same as category budgets).
-- `available(M) = limit(M) − deferred_in(M)`. Available may be negative (loan semantics); never silently clamped. Percent uses 100 when available ≤ 0 (no divide-by-zero).
+- Extra boolean; does **not** change category `status` thresholds (`ok` &lt;80%, `warning` 80–100%, `over` &gt;100%).
+- Category: `max_hit` when spent ≥ available and (available &gt; 0 or spent &gt; 0). `overage_cents` = max(0, spent − max(0, available)).
+
+### Overall maximum / deferrals (loan semantics)
+
+- `overall_budgets` store a per-month overall spending cap (lookup: exact month else most recent earlier row).
+- `available(M) = limit(M) − deferred_in(M)`. Available may be **negative** (loan); never silently clamped. Percent = 100 when available ≤ 0.
 - Overall `status`: `ok` &lt;80%, `warning` 80–99%, `reached` when spent == available, `over` when spent &gt; available. `max_hit` for `reached`/`over`.
-- Deferrals (`budget_deferrals`) move overage from current month M to M+1 as an explicit loan. Soft-delete = undo; only current month. If later edits shrink overage below deferred, keep the deferral for Undo.
+- Deferrals (`budget_deferrals`) move overage from current month M to M+1 as an explicit loan. Soft-delete = undo; **current month only**. If later edits shrink overage below deferred, keep the deferral for Undo.
 - Category rollover is independent of overall max/deferrals. `GET /budgets/summary` drives the nav attention badge. Dashboard adds `overall_budget` (null when no limit).
 
-## Transaction monthly-limit hooks
+### Transaction monthly-limit hooks
 
 - Expense create/edit may return 409 `monthly_limit_reached` with `error.details` unless `acknowledge_limit=true`. `defer_overage=true` implies acknowledge and creates a deferral in the same DB transaction; if deferral is not allowed, 422 `deferral_not_allowed` rolls back the expense.
 - Order: validation → duplicate guard → limit check. 409 responses are never stored as idempotent successes. `ApiError` may include optional `details` alongside `fields`.
@@ -91,9 +97,10 @@ All API errors use a single envelope:
   "error": {
     "code": "validation_failed",
     "message": "...",
-    "fields": { "amount_cents": "must be > 0" }
+    "fields": { "amount_cents": "must be > 0" },
+    "details": {}
   }
 }
 ```
 
-Handled in `App\Exceptions\ApiExceptionHandler` (wired from `bootstrap/app.php`).
+`fields` and `details` are optional. Handled in `App\Exceptions\ApiExceptionHandler` / `ApiError` (wired from `bootstrap/app.php`).
