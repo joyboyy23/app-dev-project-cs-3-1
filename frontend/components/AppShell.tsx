@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -13,10 +14,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { logout } from "@/lib/api/auth";
+import { fetchBudgetSummary } from "@/lib/api/budgets";
 import { AUTH_QUERY_KEY, initialsFromName, useAuth } from "@/lib/auth";
+import { cn } from "@/lib/cn";
+import { currentMonth } from "@/lib/month";
+import { queryKeys } from "@/lib/query-keys";
 import { useTransactionSheet } from "@/lib/transaction-sheet-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { cn } from "@/lib/cn";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -32,6 +36,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { data: user } = useAuth();
   const { openCreate } = useTransactionSheet();
+  const month = currentMonth();
+
+  const summaryQuery = useQuery({
+    queryKey: queryKeys.budgetSummary(month),
+    queryFn: () => fetchBudgetSummary(month),
+    enabled: !!user,
+  });
+  const attentionCount = summaryQuery.data?.attention_count ?? 0;
 
   const onLogout = async () => {
     try {
@@ -59,6 +71,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           {NAV.map((item) => {
             const active = pathname.startsWith(item.href);
             const Icon = item.icon;
+            const showBadge =
+              item.href === "/budgets" && attentionCount > 0;
             return (
               <Link
                 key={item.href}
@@ -69,8 +83,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                     ? "border-primary/30 bg-primary-soft text-primary"
                     : "border-transparent text-text-muted hover:bg-surface hover:text-text",
                 )}
+                aria-label={
+                  showBadge ? "Budgets need attention" : undefined
+                }
               >
-                <Icon className="h-4 w-4" aria-hidden />
+                <span className="relative">
+                  <Icon className="h-4 w-4" aria-hidden />
+                  {showBadge ? (
+                    <span
+                      className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-expense"
+                      aria-hidden
+                    />
+                  ) : null}
+                </span>
                 {item.label}
               </Link>
             );
@@ -120,6 +145,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           {NAV.map((item) => {
             const active = pathname.startsWith(item.href);
             const Icon = item.icon;
+            const showBadge =
+              item.href === "/budgets" && attentionCount > 0;
             return (
               <Link
                 key={item.href}
@@ -128,8 +155,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                   "flex flex-1 flex-col items-center gap-0.5 px-1 py-2.5 text-[10px] font-medium",
                   active ? "text-primary" : "text-text-muted",
                 )}
+                aria-label={
+                  showBadge ? "Budgets need attention" : undefined
+                }
               >
-                <Icon className="h-4 w-4" aria-hidden />
+                <span className="relative">
+                  <Icon className="h-4 w-4" aria-hidden />
+                  {showBadge ? (
+                    <span
+                      className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-expense"
+                      aria-hidden
+                    />
+                  ) : null}
+                </span>
                 {item.label}
               </Link>
             );
@@ -147,4 +185,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
     </div>
   );
+}
+
+export function budgetsNeedAttentionBadge(attentionCount: number): boolean {
+  return attentionCount > 0;
 }

@@ -7,6 +7,7 @@ export type ApiErrorBody = {
     code: string;
     message: string;
     fields?: Record<string, string>;
+    details?: Record<string, unknown>;
   };
 };
 
@@ -14,18 +15,25 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly fields?: Record<string, string>;
+  readonly details?: Record<string, unknown>;
 
   constructor(
     status: number,
     body:
       | ApiErrorBody["error"]
-      | { code?: string; message?: string; fields?: Record<string, string> },
+      | {
+          code?: string;
+          message?: string;
+          fields?: Record<string, string>;
+          details?: Record<string, unknown>;
+        },
   ) {
     super(body.message ?? "Request failed");
     this.name = "ApiError";
     this.status = status;
     this.code = body.code ?? "unknown";
     this.fields = body.fields;
+    this.details = body.details;
   }
 }
 

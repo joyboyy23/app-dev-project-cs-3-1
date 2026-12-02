@@ -6,6 +6,10 @@ export const queryKeys = {
     ["transactions", filters] as const,
   dashboard: (month: string) => ["dashboard", month] as const,
   budgets: (month: string) => ["budgets", month] as const,
+  overallBudget: (month: string) => ["budgets", "overall", month] as const,
+  budgetSummary: (month: string) => ["budgets", "summary", month] as const,
+  budgetAdjustments: (month: string) =>
+    ["budgets", "adjustments", month] as const,
 };
 
 export function invalidateFinanceQueries(
