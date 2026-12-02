@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TransactionResource;
 use App\Models\Transaction;
+use App\Services\BudgetReporter;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class DashboardController extends Controller
 {
+    public function __construct(private BudgetReporter $budgets) {}
+
     public function show(Request $request): JsonResponse
     {
         $month = $request->input('month', now('Asia/Manila')->format('Y-m'));
@@ -86,13 +89,20 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
+        $budgetRows = collect($this->budgets->forMonth($user, (string) $month))
+            ->filter(fn (array $row) => $row['percent'] !== null)
+            ->sortByDesc('percent')
+            ->take(3)
+            ->values()
+            ->all();
+
         return response()->json([
             'income_cents' => $incomeCents,
             'expenses_cents' => $expensesCents,
             'net_cents' => $netCents,
             'spent_percent_of_income' => $spentPercentOfIncome,
             'top_categories' => $topCategories,
-            'budgets' => [],
+            'budgets' => $budgetRows,
             'recent' => TransactionResource::collection($recent)->resolve(),
             'is_empty' => $isEmpty,
         ]);

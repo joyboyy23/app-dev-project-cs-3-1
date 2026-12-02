@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BudgetController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\MeController;
@@ -33,7 +34,12 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/dashboard', [DashboardController::class, 'show']);
 
+        Route::get('/budgets', [BudgetController::class, 'index']);
+        Route::put('/budgets/{category_id}', [BudgetController::class, 'upsert']);
+        Route::delete('/budgets/{category_id}', [BudgetController::class, 'destroy']);
+
         Route::get('/transactions', [TransactionController::class, 'index']);
+
 
         Route::post('/transactions', [TransactionController::class, 'store']);
         Route::get('/transactions/{id}', [TransactionController::class, 'show']);
