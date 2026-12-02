@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { CoverItSheet } from "@/components/CoverItSheet";
 import { MaxHitWarning } from "@/components/MaxHitWarning";
 import { MonthSwitcher } from "@/components/MonthSwitcher";
 import { OverallBudgetCard } from "@/components/OverallBudgetCard";
@@ -17,7 +18,9 @@ import {
   deleteBudget,
   fetchBudgetSummary,
   fetchOverallBudget,
+  listAdjustments,
   listBudgets,
+  undoAdjustment,
   upsertBudget,
 } from "@/lib/api/budgets";
 import type { BudgetRow } from "@/lib/api/types";
@@ -25,6 +28,7 @@ import { budgetStatusMessage } from "@/lib/budget-messages";
 import { attentionNames, statusToTone } from "@/lib/budget-status";
 import { cn } from "@/lib/cn";
 import { categoryIcon } from "@/lib/icons";
+import { currentMonth } from "@/lib/month";
 import { formatPeso, parseToCents } from "@/lib/money";
 import { queryKeys } from "@/lib/query-keys";
 import { useMonthParam } from "@/lib/use-month-param";
@@ -42,7 +46,9 @@ export default function BudgetsPage() {
   const { month, setMonth } = useMonthParam();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<BudgetRow | null>(null);
+  const [covering, setCovering] = useState<BudgetRow | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const isCurrent = month === currentMonth();
 
   const budgetsQuery = useQuery({
     queryKey: queryKeys.budgets(month),
@@ -55,6 +61,10 @@ export default function BudgetsPage() {
   const summaryQuery = useQuery({
     queryKey: queryKeys.budgetSummary(month),
     queryFn: () => fetchBudgetSummary(month),
+  });
+  const adjustmentsQuery = useQuery({
+    queryKey: queryKeys.budgetAdjustments(month),
+    queryFn: async () => (await listAdjustments(month)).items,
   });
 
   const data = budgetsQuery.data;
@@ -172,11 +182,18 @@ export default function BudgetsPage() {
                 remaining_cents: row.remaining_cents,
               });
               return (
-                <button
+                <div
                   key={row.category.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setEditing(row)}
-                  className="w-full text-left"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setEditing(row);
+                    }
+                  }}
+                  className="w-full cursor-pointer text-left"
                   ref={(el) => {
                     cardRefs.current[row.category.name] = el;
                   }}
@@ -240,11 +257,65 @@ export default function BudgetsPage() {
                         +{formatPeso(row.carry_in_cents)} rolled over
                       </p>
                     ) : null}
+                    {(adjustmentsQuery.data ?? [])
+                      .filter(
+                        (a) =>
+                          a.to_category.id === row.category.id ||
+                          a.from_category.id === row.category.id,
+                      )
+                      .map((a) => {
+                        const incoming = a.to_category.id === row.category.id;
+                        return (
+                          <p
+                            key={a.id}
+                            className="flex flex-wrap items-center gap-2 text-sm text-text-muted"
+                          >
+                            <span>
+                              {incoming
+                                ? `+${formatPeso(a.amount_cents)} moved in from ${a.from_category.name}`
+                                : `-${formatPeso(a.amount_cents)} moved out to ${a.to_category.name}`}
+                            </span>
+                            {isCurrent ? (
+                              <button
+                                type="button"
+                                className="text-primary underline-offset-2 hover:underline"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void (async () => {
+                                    await undoAdjustment(a.id);
+                                    toast.success("Undone");
+                                    await invalidateBudgets();
+                                  })();
+                                }}
+                              >
+                                Undo
+                              </button>
+                            ) : null}
+                          </p>
+                        );
+                      })}
+                    {isCurrent && (row.overage_cents ?? 0) > 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm text-expense">
+                          Over by {formatPeso(row.overage_cents ?? 0)}
+                        </span>
+                        <Button
+                          type="button"
+                          className="h-auto px-3 py-1.5 text-sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCovering(row);
+                          }}
+                        >
+                          Cover it
+                        </Button>
+                      </div>
+                    ) : null}
                     {warm ? (
                       <p className="text-sm text-text-muted">{warm}</p>
                     ) : null}
                   </Card>
-                </button>
+                </div>
               );
             })
           )}
@@ -260,6 +331,20 @@ export default function BudgetsPage() {
           onSaved={async () => {
             await invalidateBudgets();
             setEditing(null);
+          }}
+        />
+      ) : null}
+
+      {covering && data ? (
+        <CoverItSheet
+          target={covering}
+          rows={data}
+          month={month}
+          onClose={() => setCovering(null)}
+          onDone={invalidateBudgets}
+          onRaiseLimit={() => {
+            setEditing(covering);
+            setCovering(null);
           }}
         />
       ) : null}
