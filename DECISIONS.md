@@ -26,11 +26,18 @@
 - App: `expense_tracker`
 - Tests: `expense_tracker_test` (PHPUnit + `.env.testing`; not SQLite memory — needed for partial unique indexes later)
 
+## Domain schema (Step 2)
+
+- **UUID PKs** on all domain tables via `App\Support\HasUuids` (users, categories, transactions, budgets, idempotency_keys). Sessions `user_id` is uuid (nullable, indexed, no FK). Sanctum `personal_access_tokens` uses `uuidMorphs('tokenable')`.
+- **Category archive** uses `archived_at` (not SoftDeletes). Partial unique index: `(user_id, type, lower(name)) WHERE archived_at IS NULL`.
+- **Transaction → category** FK uses `ON DELETE RESTRICT` so categories with history cannot be hard-deleted.
+- **Money** columns: `amount_cents` / `limit_cents` as `BIGINT` with CHECK constraints (`amount_cents > 0`, `limit_cents >= 0`).
+- **Budget month** stored as `DATE` constrained to day = 1 (`EXTRACT(DAY FROM month) = 1`).
+- **Default category icons** (short string names for UI mapping): expense — `food`, `car`, `receipt`, `bag`, `dots`; income — `wallet`, `gift`, `coins`. Seeded by `App\Support\DefaultCategories::seedFor(User)` on signup (caller wraps in transaction).
+
 ## Deferred (later steps)
 
-- Categories / transactions migrations and models
-- UUID primary keys on domain tables (`App\Support\HasUuids` is ready; users table left as bigint `id` for now)
-- Sessions `user_id` UUID-ready change when users switch to UUIDs
+- Auth controllers / signup wiring that calls `DefaultCategories::seedFor`
 - API `/api/v1` versioning
 
 ## API errors
