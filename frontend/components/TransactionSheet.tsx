@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { MonthlyLimitDialog } from "@/components/MonthlyLimitDialog";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -17,6 +18,11 @@ import {
 import { budgetAlertMessage } from "@/lib/budget-messages";
 import { cn } from "@/lib/cn";
 import { categoryIcon } from "@/lib/icons";
+import {
+  mergePersistFlags,
+  overallAlertToastLine,
+  type LimitDetails,
+} from "@/lib/limit-dialog";
 import { formatPeso, parseToCents } from "@/lib/money";
 import { todayInManila } from "@/lib/month";
 import { rememberCategory, sortCategoriesByMru } from "@/lib/mru-categories";
@@ -102,6 +108,12 @@ export function TransactionSheet({
   const [saving, setSaving] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [formError, setFormError] = useState<string | null>(null);
+  const [limitDetails, setLimitDetails] = useState<LimitDetails | null>(null);
+  const [persistFlags, setPersistFlags] = useState({
+    allowDuplicate: false,
+    acknowledgeLimit: false,
+    deferOverage: false,
+  });
 
   const { data: categories = [] } = useQuery({
     queryKey: ["categories", { include_archived: false }],
@@ -129,33 +141,45 @@ export function TransactionSheet({
       queryClient.invalidateQueries(filters),
     );
 
-  const persist = async (allowDuplicate = false) => {
+  const persist = async (
+    flags: {
+      allowDuplicate?: boolean;
+      acknowledgeLimit?: boolean;
+      deferOverage?: boolean;
+    } = {},
+  ) => {
     if (!cents || !categoryId) return;
+    const nextFlags = mergePersistFlags(persistFlags, flags);
+    setPersistFlags(nextFlags);
     setSaving(true);
     setFormError(null);
     try {
+      const body = {
+        type,
+        amount_cents: cents,
+        category_id: categoryId,
+        occurred_on: occurredOn,
+        note: note.trim() || null,
+        allow_duplicate: nextFlags.allowDuplicate || undefined,
+        acknowledge_limit: nextFlags.acknowledgeLimit || undefined,
+        defer_overage: nextFlags.deferOverage || undefined,
+      };
+
       if (mode === "create") {
-        const created = await createTransaction(
-          {
-            type,
-            amount_cents: cents,
-            category_id: categoryId,
-            occurred_on: occurredOn,
-            note: note.trim() || null,
-            allow_duplicate: allowDuplicate || undefined,
-          },
-          idempotencyKey,
-        );
+        const created = await createTransaction(body, idempotencyKey);
         rememberCategory(categoryId);
         invalidate();
         onClose();
         const catName =
           filtered.find((c) => c.id === categoryId)?.name ?? "Category";
         const base = `Added ${formatPeso(cents)} · ${catName}`;
-        const alertText = created.budget_alert
+        const budgetText = created.budget_alert
           ? ` ${budgetAlertMessage(created.budget_alert)}`
           : "";
-        toast(base + alertText, {
+        const overallText = created.overall_alert
+          ? ` ${overallAlertToastLine(created.overall_alert)}`
+          : "";
+        toast(base + budgetText + overallText, {
           duration: 10_000,
           action: {
             label: "Undo",
@@ -167,29 +191,34 @@ export function TransactionSheet({
           },
         });
       } else if (transaction) {
-        const updated = await updateTransaction(transaction.id, {
-          type,
-          amount_cents: cents,
-          category_id: categoryId,
-          occurred_on: occurredOn,
-          note: note.trim() || null,
-        });
+        const updated = await updateTransaction(transaction.id, body);
         rememberCategory(categoryId);
         invalidate();
         onClose();
-        const alertText = updated.budget_alert
-          ? budgetAlertMessage(updated.budget_alert)
-          : null;
-        toast.success(alertText ?? "Transaction updated");
+        const parts = [
+          updated.budget_alert
+            ? budgetAlertMessage(updated.budget_alert)
+            : null,
+          updated.overall_alert
+            ? overallAlertToastLine(updated.overall_alert)
+            : null,
+        ].filter(Boolean);
+        toast.success(parts.join(" ") || "Transaction updated");
       }
     } catch (err) {
       if (err instanceof ApiError && err.code === "possible_duplicate") {
         const ok = window.confirm("Possible duplicate. Add anyway?");
         if (ok) {
           setSaving(false);
-          await persist(true);
+          await persist({ allowDuplicate: true });
           return;
         }
+      } else if (
+        err instanceof ApiError &&
+        err.code === "monthly_limit_reached" &&
+        err.details
+      ) {
+        setLimitDetails(err.details as LimitDetails);
       } else if (err instanceof ApiError) {
         setFormError(err.message);
       } else {
@@ -206,7 +235,7 @@ export function TransactionSheet({
       const ok = window.confirm("That's a big one, confirm?");
       if (!ok) return;
     }
-    await persist(false);
+    await persist({});
   };
 
   const onDelete = async () => {
@@ -350,6 +379,25 @@ export function TransactionSheet({
           </Button>
         ) : null}
       </div>
+
+      {limitDetails && cents ? (
+        <MonthlyLimitDialog
+          details={limitDetails}
+          entryCents={cents}
+          onOutcome={(outcome) => {
+            setLimitDetails(null);
+            if (outcome === "stop") {
+              setFormError("Not saved. Your maximum stays safe.");
+              return;
+            }
+            void persist(
+              outcome === "defer"
+                ? { deferOverage: true, acknowledgeLimit: true }
+                : { acknowledgeLimit: true },
+            );
+          }}
+        />
+      ) : null}
     </Modal>
   );
 }

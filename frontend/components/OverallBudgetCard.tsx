@@ -8,7 +8,9 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import {
+  deferOverallBudget,
   deleteOverallBudget,
+  undoDeferral,
   upsertOverallBudget,
 } from "@/lib/api/budgets";
 import type { OverallBudget } from "@/lib/api/types";
@@ -17,6 +19,8 @@ import {
   statusToTone,
 } from "@/lib/budget-status";
 import { cn } from "@/lib/cn";
+import { nextMonthPreviewCopy } from "@/lib/limit-dialog";
+import { formatMonthLabel } from "@/lib/month";
 import { formatPeso, parseToCents } from "@/lib/money";
 
 function limitToInput(cents: number | null): string {
@@ -41,6 +45,7 @@ export function OverallBudgetCard({
   const [limit, setLimit] = useState(limitToInput(overall.limit_cents));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDefer, setConfirmDefer] = useState(false);
 
   const hasLimit = overall.base_limit_cents !== null;
   const warm = overallStatusMessage({
@@ -151,6 +156,102 @@ export function OverallBudgetCard({
             </p>
           ) : null}
           {warm ? <p className="text-sm text-text-muted">{warm}</p> : null}
+
+          {overall.deferred_in_cents > 0 && overall.deferrals_in[0] ? (
+            <p className="rounded-xl border border-amber/30 bg-amber/10 px-3 py-2 text-sm text-amber">
+              {formatPeso(overall.deferred_in_cents)} was moved from{" "}
+              {formatMonthLabel(overall.deferrals_in[0].from_month)}. Your
+              maximum this month is {formatPeso(overall.available_cents ?? 0)}.
+            </p>
+          ) : null}
+
+          {overall.deferrals_out.map((d) => (
+            <p
+              key={d.id}
+              className="flex flex-wrap items-center gap-2 text-sm text-text-muted"
+            >
+              <span>
+                {formatPeso(d.amount_cents)} moved to next month
+              </span>
+              <button
+                type="button"
+                className="text-primary underline-offset-2 hover:underline"
+                onClick={() => {
+                  void (async () => {
+                    await undoDeferral(d.id);
+                    toast.success("Deferral undone");
+                    await onChanged();
+                  })();
+                }}
+              >
+                Undo
+              </button>
+            </p>
+          ))}
+
+          {overall.can_defer ? (
+            <div className="space-y-2 border-t border-border pt-3">
+              {!confirmDefer ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="danger"
+                    onClick={() => setConfirmDefer(true)}
+                  >
+                    Move {formatPeso(overall.deferrable_cents)} to next month
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setEditing(true);
+                      setLimit(limitToInput(overall.limit_cents));
+                    }}
+                  >
+                    Raise limit
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-2 rounded-xl border border-expense/30 bg-expense-soft p-3">
+                  <p className="text-sm text-text-muted">
+                    {nextMonthPreviewCopy(
+                      overall.deferrable_cents,
+                      overall.next_month_available_preview_cents,
+                    )}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="danger"
+                      loading={saving}
+                      onClick={() => {
+                        void (async () => {
+                          setSaving(true);
+                          try {
+                            await deferOverallBudget(month);
+                            toast.success(
+                              `${formatPeso(overall.deferrable_cents)} moved to next month`,
+                            );
+                            setConfirmDefer(false);
+                            await onChanged();
+                          } catch {
+                            setError("Could not move overage");
+                          } finally {
+                            setSaving(false);
+                          }
+                        })();
+                      }}
+                    >
+                      Confirm move
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setConfirmDefer(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
         </>
       ) : (
         <Button

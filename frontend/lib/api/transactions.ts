@@ -20,15 +20,19 @@ export function listTransactions(params: {
   return api.get<TransactionListResponse>(`/transactions${qs ? `?${qs}` : ""}`);
 }
 
+export type TransactionWriteBody = {
+  type: "expense" | "income";
+  amount_cents: number;
+  category_id: string;
+  occurred_on: string;
+  note?: string | null;
+  allow_duplicate?: boolean;
+  acknowledge_limit?: boolean;
+  defer_overage?: boolean;
+};
+
 export function createTransaction(
-  body: {
-    type: "expense" | "income";
-    amount_cents: number;
-    category_id: string;
-    occurred_on: string;
-    note?: string | null;
-    allow_duplicate?: boolean;
-  },
+  body: TransactionWriteBody,
   idempotencyKey?: string,
 ) {
   return api.post<Transaction>("/transactions", body, {
@@ -40,13 +44,7 @@ export function createTransaction(
 
 export function updateTransaction(
   id: string,
-  body: Partial<{
-    type: "expense" | "income";
-    amount_cents: number;
-    category_id: string;
-    occurred_on: string;
-    note: string | null;
-  }>,
+  body: Partial<TransactionWriteBody>,
 ) {
   return api.patch<Transaction>(`/transactions/${id}`, body);
 }
