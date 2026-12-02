@@ -11,6 +11,7 @@ import { listCategories } from "@/lib/api/categories";
 import {
   createTransaction,
   deleteTransaction,
+  restoreTransaction,
   updateTransaction,
 } from "@/lib/api/transactions";
 import { budgetAlertMessage } from "@/lib/budget-messages";
@@ -21,6 +22,7 @@ import { todayInManila } from "@/lib/month";
 import { rememberCategory, sortCategoriesByMru } from "@/lib/mru-categories";
 import { invalidateFinanceQueries } from "@/lib/query-keys";
 import { useTransactionSheet } from "@/lib/transaction-sheet-context";
+import type { Transaction } from "@/lib/api/types";
 
 function sanitizeAmountInput(raw: string): string {
   let cleaned = raw.replace(/[^\d.]/g, "");
@@ -44,20 +46,27 @@ function centsFromAmountField(amount: string): number | null {
   }
 }
 
+function amountStringFromCents(cents: number): string {
+  const whole = Math.floor(cents / 100);
+  const frac = cents % 100;
+  return frac === 0
+    ? String(whole)
+    : `${whole}.${String(frac).padStart(2, "0")}`.replace(/0$/, "");
+}
+
 export function TransactionSheetHost() {
   const { state, close } = useTransactionSheet();
-  const open = state.mode !== "closed";
+  if (state.mode === "closed") return null;
+
   return (
     <TransactionSheet
-      open={open}
+      key={state.nonce}
       onClose={close}
       mode={state.mode === "edit" ? "edit" : "create"}
       initialType={
         state.mode === "create"
-          ? state.type ?? "expense"
-          : state.mode === "edit"
-            ? state.transaction.type
-            : "expense"
+          ? (state.type ?? "expense")
+          : state.transaction.type
       }
       transaction={state.mode === "edit" ? state.transaction : null}
     />
@@ -65,40 +74,38 @@ export function TransactionSheetHost() {
 }
 
 export function TransactionSheet({
-  open,
   onClose,
   mode,
   initialType,
   transaction,
 }: {
-  open: boolean;
   onClose: () => void;
   mode: "create" | "edit";
   initialType: "expense" | "income";
-  transaction: {
-    id: string;
-    type: "expense" | "income";
-    amount_cents: number;
-    category_id: string;
-    occurred_on: string;
-    note: string | null;
-  } | null;
+  transaction: Transaction | null;
 }) {
   const queryClient = useQueryClient();
   const amountRef = useRef<HTMLInputElement>(null);
-  const [type, setType] = useState<"expense" | "income">(initialType);
-  const [amount, setAmount] = useState("");
-  const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [occurredOn, setOccurredOn] = useState(todayInManila());
-  const [note, setNote] = useState("");
+  const [type, setType] = useState<"expense" | "income">(
+    transaction?.type ?? initialType,
+  );
+  const [amount, setAmount] = useState(
+    transaction ? amountStringFromCents(transaction.amount_cents) : "",
+  );
+  const [categoryId, setCategoryId] = useState<string | null>(
+    transaction?.category_id ?? null,
+  );
+  const [occurredOn, setOccurredOn] = useState(
+    transaction?.occurred_on ?? todayInManila(),
+  );
+  const [note, setNote] = useState(transaction?.note ?? "");
   const [saving, setSaving] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [formError, setFormError] = useState<string | null>(null);
 
   const { data: categories = [] } = useQuery({
     queryKey: ["categories", { include_archived: false }],
     queryFn: () => listCategories({ include_archived: false }),
-    enabled: open,
   });
 
   const filtered = useMemo(
@@ -111,31 +118,8 @@ export function TransactionSheet({
   );
 
   useEffect(() => {
-    if (!open) return;
-    setIdempotencyKey(crypto.randomUUID());
-    setFormError(null);
-    if (mode === "edit" && transaction) {
-      setType(transaction.type);
-      const whole = Math.floor(transaction.amount_cents / 100);
-      const frac = transaction.amount_cents % 100;
-      setAmount(
-        frac === 0
-          ? String(whole)
-          : `${whole}.${String(frac).padStart(2, "0")}`.replace(/0$/, ""),
-      );
-      setCategoryId(transaction.category_id);
-      setOccurredOn(transaction.occurred_on);
-      setNote(transaction.note ?? "");
-    } else {
-      setType(initialType);
-      setAmount("");
-      setCategoryId(null);
-      setOccurredOn(todayInManila());
-      setNote("");
-    }
-    const t = window.setTimeout(() => amountRef.current?.focus(), 50);
-    return () => window.clearTimeout(t);
-  }, [open, mode, transaction, initialType]);
+    amountRef.current?.focus();
+  }, []);
 
   const cents = centsFromAmountField(amount);
   const canSave = Boolean(cents && categoryId);
@@ -237,7 +221,6 @@ export function TransactionSheet({
       action: {
         label: "Undo",
         onClick: async () => {
-          const { restoreTransaction } = await import("@/lib/api/transactions");
           await restoreTransaction(transaction.id);
           invalidate();
           toast.success("Restored");
@@ -246,26 +229,9 @@ export function TransactionSheet({
     });
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey || e.target instanceof HTMLInputElement)) {
-        if (e.key === "Enter" && !(e.target instanceof HTMLTextAreaElement)) {
-          if (canSave && !saving) {
-            e.preventDefault();
-            void onSave();
-          }
-        }
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, canSave, saving, amount, categoryId, type, occurredOn, note]);
-
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       title={mode === "edit" ? "Edit transaction" : "Add transaction"}
     >

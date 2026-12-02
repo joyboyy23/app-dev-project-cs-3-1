@@ -51,10 +51,6 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState(qParam);
 
   useEffect(() => {
-    setSearch(qParam);
-  }, [qParam]);
-
-  useEffect(() => {
     const t = window.setTimeout(() => {
       if (search === qParam) return;
       const params = new URLSearchParams(searchParams.toString());
