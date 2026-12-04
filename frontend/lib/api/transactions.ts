@@ -31,6 +31,18 @@ export type TransactionWriteBody = {
   defer_overage?: boolean;
 };
 
+export type QuickAddDraft = {
+  type: "expense" | "income";
+  amount_cents: number;
+  category_id: string;
+  occurred_on: string;
+  note: string | null;
+};
+
+export function parseQuickAdd(text: string) {
+  return api.post<QuickAddDraft>("/transactions/parse", { text });
+}
+
 export function createTransaction(
   body: TransactionWriteBody,
   idempotencyKey?: string,

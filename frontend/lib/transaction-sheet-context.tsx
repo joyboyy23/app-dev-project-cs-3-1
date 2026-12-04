@@ -8,16 +8,27 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { QuickAddDraft } from "@/lib/api/transactions";
 import type { Transaction } from "@/lib/api/types";
+
+export type TransactionCreateDraft = Partial<QuickAddDraft>;
 
 type SheetState =
   | { mode: "closed" }
-  | { mode: "create"; type?: "expense" | "income"; nonce: string }
+  | {
+      mode: "create";
+      type?: "expense" | "income";
+      draft?: TransactionCreateDraft;
+      nonce: string;
+    }
   | { mode: "edit"; transaction: Transaction; nonce: string };
 
 type Ctx = {
   state: SheetState;
-  openCreate: (type?: "expense" | "income") => void;
+  openCreate: (
+    type?: "expense" | "income",
+    draft?: TransactionCreateDraft,
+  ) => void;
   openEdit: (transaction: Transaction) => void;
   close: () => void;
 };
@@ -27,9 +38,17 @@ const TransactionSheetContext = createContext<Ctx | null>(null);
 export function TransactionSheetProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SheetState>({ mode: "closed" });
 
-  const openCreate = useCallback((type: "expense" | "income" = "expense") => {
-    setState({ mode: "create", type, nonce: crypto.randomUUID() });
-  }, []);
+  const openCreate = useCallback(
+    (type: "expense" | "income" = "expense", draft?: TransactionCreateDraft) => {
+      setState({
+        mode: "create",
+        type: draft?.type ?? type,
+        draft,
+        nonce: crypto.randomUUID(),
+      });
+    },
+    [],
+  );
 
   const openEdit = useCallback((transaction: Transaction) => {
     setState({ mode: "edit", transaction, nonce: crypto.randomUUID() });

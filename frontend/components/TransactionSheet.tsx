@@ -12,6 +12,7 @@ import { listCategories } from "@/lib/api/categories";
 import {
   createTransaction,
   deleteTransaction,
+  parseQuickAdd,
   restoreTransaction,
   updateTransaction,
 } from "@/lib/api/transactions";
@@ -27,7 +28,10 @@ import { formatPeso, parseToCents } from "@/lib/money";
 import { todayInManila } from "@/lib/month";
 import { rememberCategory, sortCategoriesByMru } from "@/lib/mru-categories";
 import { invalidateFinanceQueries } from "@/lib/query-keys";
-import { useTransactionSheet } from "@/lib/transaction-sheet-context";
+import {
+  useTransactionSheet,
+  type TransactionCreateDraft,
+} from "@/lib/transaction-sheet-context";
 import type { Transaction } from "@/lib/api/types";
 
 function sanitizeAmountInput(raw: string): string {
@@ -75,6 +79,7 @@ export function TransactionSheetHost() {
           : state.transaction.type
       }
       transaction={state.mode === "edit" ? state.transaction : null}
+      draft={state.mode === "create" ? state.draft : undefined}
     />
   );
 }
@@ -84,31 +89,37 @@ export function TransactionSheet({
   mode,
   initialType,
   transaction,
+  draft,
 }: {
   onClose: () => void;
   mode: "create" | "edit";
   initialType: "expense" | "income";
   transaction: Transaction | null;
+  draft?: TransactionCreateDraft;
 }) {
   const queryClient = useQueryClient();
   const amountRef = useRef<HTMLInputElement>(null);
   const [type, setType] = useState<"expense" | "income">(
-    transaction?.type ?? initialType,
+    transaction?.type ?? draft?.type ?? initialType,
   );
-  const [amount, setAmount] = useState(
-    transaction ? amountStringFromCents(transaction.amount_cents) : "",
-  );
+  const [amount, setAmount] = useState(() => {
+    if (transaction) return amountStringFromCents(transaction.amount_cents);
+    if (draft?.amount_cents) return amountStringFromCents(draft.amount_cents);
+    return "";
+  });
   const [categoryId, setCategoryId] = useState<string | null>(
-    transaction?.category_id ?? null,
+    transaction?.category_id ?? draft?.category_id ?? null,
   );
   const [occurredOn, setOccurredOn] = useState(
-    transaction?.occurred_on ?? todayInManila(),
+    transaction?.occurred_on ?? draft?.occurred_on ?? todayInManila(),
   );
-  const [note, setNote] = useState(transaction?.note ?? "");
+  const [note, setNote] = useState(transaction?.note ?? draft?.note ?? "");
   const [saving, setSaving] = useState(false);
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [formError, setFormError] = useState<string | null>(null);
   const [limitDetails, setLimitDetails] = useState<LimitDetails | null>(null);
+  const [quickText, setQuickText] = useState("");
+  const [parsing, setParsing] = useState(false);
   const [persistFlags, setPersistFlags] = useState({
     allowDuplicate: false,
     acknowledgeLimit: false,
@@ -229,6 +240,41 @@ export function TransactionSheet({
     }
   };
 
+  const applyDraft = (next: {
+    type: "expense" | "income";
+    amount_cents: number;
+    category_id: string;
+    occurred_on: string;
+    note: string | null;
+  }) => {
+    setType(next.type);
+    setAmount(amountStringFromCents(next.amount_cents));
+    setCategoryId(next.category_id);
+    setOccurredOn(next.occurred_on);
+    setNote(next.note ?? "");
+    setFormError(null);
+  };
+
+  const onParseQuickAdd = async () => {
+    const text = quickText.trim();
+    if (!text || parsing) return;
+    setParsing(true);
+    setFormError(null);
+    try {
+      const next = await parseQuickAdd(text);
+      applyDraft(next);
+      toast.success("Filled from your note — review and save");
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormError(err.message);
+      } else {
+        setFormError("Could not parse that note");
+      }
+    } finally {
+      setParsing(false);
+    }
+  };
+
   const onSave = async () => {
     if (!cents || !categoryId) return;
     if (cents > 100_000_000) {
@@ -265,6 +311,42 @@ export function TransactionSheet({
       title={mode === "edit" ? "Edit transaction" : "Add transaction"}
     >
       <div className="space-y-4">
+        {mode === "create" ? (
+          <div className="space-y-2 rounded-xl border border-border bg-card/40 p-3">
+            <label
+              className="block text-sm text-text-muted"
+              htmlFor="quick-add"
+            >
+              Quick add
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="quick-add"
+                value={quickText}
+                onChange={(e) => setQuickText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void onParseQuickAdd();
+                  }
+                }}
+                placeholder="lunch 150 jollibee yesterday"
+                className="min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-text outline-none focus:border-primary"
+                disabled={parsing}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={parsing}
+                disabled={!quickText.trim()}
+                onClick={() => void onParseQuickAdd()}
+              >
+                Parse
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex gap-2">
           {(["expense", "income"] as const).map((t) => (
             <button
