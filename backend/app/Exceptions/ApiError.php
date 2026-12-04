@@ -44,6 +44,16 @@ class ApiError extends Exception
         return new self('deferral_not_allowed', $message, 422);
     }
 
+    public static function quickAddUnavailable(string $message = 'Quick add is not configured.'): self
+    {
+        return new self('quick_add_unavailable', $message, 503);
+    }
+
+    public static function quickAddParseFailed(string $message = 'Could not understand that expense.'): self
+    {
+        return new self('quick_add_parse_failed', $message, 422);
+    }
+
     public function render(): JsonResponse
     {
         $error = [

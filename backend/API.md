@@ -120,6 +120,26 @@ Expense category named `Others` cannot be archived (422).
 
 ## Transactions (auth)
 
+### `POST /transactions/parse`
+
+Natural-language quick add (Google Gemini). Does **not** create a transaction.
+
+Body: `{ "text": "lunch 150 jollibee yesterday" }` (required, max 500)
+
+Response:
+
+```json
+{
+  "type": "expense",
+  "amount_cents": 15000,
+  "category_id": "…",
+  "occurred_on": "2026-03-03",
+  "note": "jollibee"
+}
+```
+
+Errors: `quick_add_unavailable` (503, missing/bad Gemini key or quota), `quick_add_parse_failed` (422).
+
 ### `POST /transactions`
 
 Body:

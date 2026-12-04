@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Transaction\ParseQuickAddRequest;
 use App\Http\Requests\Transaction\StoreTransactionRequest;
 use App\Http\Requests\Transaction\UpdateTransactionRequest;
 use App\Http\Resources\TransactionResource;
@@ -13,6 +14,7 @@ use App\Models\IdempotencyKey;
 use App\Models\Transaction;
 use App\Services\BudgetCalculator;
 use App\Services\OverallBudgetCalculator;
+use App\Services\QuickAddParser;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -25,7 +27,18 @@ class TransactionController extends Controller
     public function __construct(
         private BudgetCalculator $budgets,
         private OverallBudgetCalculator $overall,
+        private QuickAddParser $quickAdd,
     ) {}
+
+    public function parse(ParseQuickAddRequest $request): JsonResponse
+    {
+        $draft = $this->quickAdd->parse(
+            $request->user(),
+            $request->validated('text'),
+        );
+
+        return response()->json($draft);
+    }
 
     public function index(Request $request): JsonResponse
     {

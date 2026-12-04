@@ -51,6 +51,7 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/transactions', [TransactionController::class, 'index']);
 
+        Route::post('/transactions/parse', [TransactionController::class, 'parse']);
         Route::post('/transactions', [TransactionController::class, 'store']);
         Route::get('/transactions/{id}', [TransactionController::class, 'show']);
         Route::patch('/transactions/{id}', [TransactionController::class, 'update']);

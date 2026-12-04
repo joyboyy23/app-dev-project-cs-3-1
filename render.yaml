@@ -49,6 +49,12 @@ services:
         value: database
       - key: HASH_DRIVER
         value: argon2id
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
 
   - type: web
     name: joyboy-expense-web

@@ -138,6 +138,12 @@ services:
         value: database
       - key: HASH_DRIVER
         value: argon2id
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash-lite
 
   - type: web
     name: joyboy-expense-web
@@ -202,6 +208,7 @@ postgresql://postgres.YOUR_REF:YOUR_PASSWORD@aws-0-REGION.pooler.supabase.com:54
 | `SANCTUM_STATEFUL_DOMAINS` | `joyboy-expense-web.onrender.com` (host only, no `https://`) |
 | `DB_URL` | Supabase Session pooler URI + `sslmode=require` |
 | `API_URL` | `https://joyboy-expense-api.onrender.com` |
+| `GEMINI_API_KEY` | Google AI Studio key for NL quick add |
 
 4. Click apply. The first build takes a few minutes.
 
@@ -248,6 +255,7 @@ Optional staging: make a `render.dev.yaml` with `branch: develop` and `-dev` ser
 - **Cold starts:** free web services sleep after about 15 minutes idle, and the first request can take around 50 seconds. A cheap paid plan removes this.
 - **Database:** Supabase free Postgres persists; you are not using Render’s 30-day free Postgres.
 - **`transactions:purge`** (your daily scheduled command) won't run, because Render cron jobs are paid. Nothing breaks, since soft-deleted rows just stay in the table. When you want it, add a Render Cron Job running `php artisan transactions:purge`.
-- **Never commit** `.env`, `APP_KEY`, or the Supabase connection string. Your `.gitignore` already protects `.env`.
+- **Never commit** `.env`, `APP_KEY`, the Supabase connection string, or `GEMINI_API_KEY`. Your `.gitignore` already protects `.env`.
+- **Quick add:** Laravel calls Google Gemini server-side (`GEMINI_*` on the API service only). Get a free key at https://aistudio.google.com/apikey. Without the key, Parse returns `quick_add_unavailable`.
 
 Start with Phase 1, and the rest follows in order. If a build fails, paste me the log from Render and we will read it together.
